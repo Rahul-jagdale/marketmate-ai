@@ -1,0 +1,208 @@
+"""MarketMate AI - Flask backend. Holds the Gemini key, verifies Supabase tokens, enforces AI quotas."""
+import datetime
+import functools
+import os
+
+from dotenv import load_dotenv
+from flask import Flask, g, jsonify, request
+from flask_cors import CORS
+
+load_dotenv()
+
+from supabase import Client, create_client  # noqa: E402
+
+from services import gemini_service as ai  # noqa: E402
+from services.gemini_service import AIServiceError  # noqa: E402
+
+SUPABASE_URL = os.getenv("https://mjpnphwbjnlgjffdtyvj.supabase.co/rest/v1/")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("sb_publishable_LUAHRxyRUuzmpQSIYT53uA_SVmJFt2P")
+if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+    raise RuntimeError("Supabase credentials missing. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.")
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+
+app = Flask(__name__)
+CORS(app, origins=[o.strip() for o in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",")],
+     allow_headers=["Authorization", "Content-Type"])
+
+PLATFORMS = ["Instagram", "Facebook", "WhatsApp", "LinkedIn"]
+CONTENT_TYPES = ["Promotional captions", "Product descriptions", "Advertisement copy", "Festival promotions",
+                 "Offers", "Product launch announcements", "Short promotional messages"]
+TONES = ["Professional", "Friendly", "Creative", "Persuasive", "Casual", "Premium"]
+LANGUAGES = ["English", "Hindi", "Kannada"]
+OBJECTIVES = ["Increase sales", "Increase brand awareness", "Promote new products", "Attract new customers",
+              "Retain existing customers"]
+
+BUSINESS_KEYS = ["name", "category", "description", "location", "targetAudience", "language", "platforms"]
+PRODUCT_KEYS = ["name", "category", "description", "price", "targetCustomer", "benefits"]
+CAMPAIGN_KEYS = ["name", "objective", "platform", "budget", "audience", "strategy", "status"]
+METRIC_KEYS = ["reach", "impressions", "engagement", "clicks", "conversions", "sales", "expenses", "source", "date"]
+
+
+class BadRequest(Exception):
+    pass
+
+
+def clean(obj, keys, maxlen=1500):
+    if not isinstance(obj, dict):
+        raise BadRequest("Missing or invalid data.")
+    out = {}
+    for k in keys:
+        v = obj.get(k)
+        if isinstance(v, str):
+            v = v[:maxlen]
+        elif isinstance(v, list):
+            v = [str(x)[:100] for x in v[:10]]
+        out[k] = v
+    return out
+
+
+def need_str(body, key, allowed=None):
+    v = body.get(key)
+    if not isinstance(v, str) or not v.strip():
+        raise BadRequest(f"'{key}' is required.")
+    if allowed and v not in allowed:
+        raise BadRequest(f"'{key}' must be one of: {', '.join(allowed)}.")
+    return v.strip()[:1000]
+
+
+def need_num(body, key, lo=0, hi=1e9, required=True):
+    v = body.get(key)
+    if v in (None, ""):
+        if required:
+            raise BadRequest(f"'{key}' is required.")
+        return None
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise BadRequest(f"'{key}' must be a number.")
+    if not lo <= v <= hi:
+        raise BadRequest(f"'{key}' must be between {lo} and {hi}.")
+    return v
+
+
+def require_auth(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **kw):
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer "):
+            return jsonify(error="Please sign in again.", code="unauthenticated"), 401
+        try:
+            user_response = supabase.auth.get_user(header[7:])
+            g.uid = user_response.user.id
+        except Exception:
+            return jsonify(error="Your session has expired. Please sign in again.", code="unauthenticated"), 401
+        return fn(*a, **kw)
+    return wrapper
+
+
+def _month():
+    return datetime.datetime.utcnow().strftime("%Y-%m")
+
+
+def _limit(uid):
+    profile = supabase.table("profiles").select("plan").eq("id", uid).limit(1).execute().data
+    plan = profile[0]["plan"] if profile else "free"
+    lim = int(os.getenv("PRO_MONTHLY_LIMIT", 500)) if plan == "pro" else int(os.getenv("FREE_MONTHLY_LIMIT", 30))
+    return plan, lim
+
+
+def _used(uid):
+    rows = (supabase.table("ai_usage").select("count").eq("owner_id", uid)
+            .eq("month", _month()).limit(1).execute().data)
+    return int(rows[0]["count"]) if rows else 0
+
+
+def _increment_usage(uid, limit):
+    result = supabase.rpc("increment_ai_usage", {
+        "p_owner_id": uid, "p_month": _month(), "p_limit": limit,
+    }).execute()
+    return result.data is True
+
+
+def ai_route(path, handler):
+    @app.route(path, methods=["POST"], endpoint=path)
+    @require_auth
+    def view():
+        body = request.get_json(silent=True) or {}
+        try:
+            plan, lim = _limit(g.uid)
+            if _used(g.uid) >= lim:
+                return jsonify(error=f"You've used all {lim} AI generations for this month on the {plan.title()} plan.",
+                               code="quota_exceeded"), 429
+            result = handler(body)
+        except BadRequest as e:
+            return jsonify(error=str(e), code="invalid_input"), 400
+        except AIServiceError as e:
+            return jsonify(error=e.message, code="ai_error", retryable=e.retryable), e.status
+        if not _increment_usage(g.uid, lim):
+            return jsonify(error=f"You've used all {lim} AI generations for this month on the {plan.title()} plan.",
+                           code="quota_exceeded"), 429
+        return jsonify(result)
+    return view
+
+
+# ---------- handlers ----------
+
+def h_content(b):
+    return ai.generate_content(clean(b.get("business"), BUSINESS_KEYS), clean(b.get("product"), PRODUCT_KEYS),
+                               need_str(b, "platform", PLATFORMS), need_str(b, "content_type", CONTENT_TYPES),
+                               need_str(b, "tone", TONES), need_str(b, "language", LANGUAGES),
+                               str(b.get("instructions", ""))[:800])
+
+
+def h_campaign(b):
+    return ai.generate_campaign(clean(b.get("business"), BUSINESS_KEYS), clean(b.get("product"), PRODUCT_KEYS),
+                                need_str(b, "objective", OBJECTIVES), str(b.get("audience", ""))[:500],
+                                need_str(b, "platform", PLATFORMS), need_num(b, "budget"),
+                                int(need_num(b, "duration_days", 1, 365)), need_str(b, "location"))
+
+
+def h_segments(b):
+    products = [clean(p, PRODUCT_KEYS, 300) for p in (b.get("products") or [])[:20]]
+    return ai.generate_customer_segments(clean(b.get("business"), BUSINESS_KEYS), products,
+                                         str(b.get("customer_notes", ""))[:1500])
+
+
+def h_offers(b):
+    return ai.generate_offers(clean(b.get("business"), BUSINESS_KEYS), clean(b.get("product"), PRODUCT_KEYS),
+                              need_str(b, "objective", OBJECTIVES), need_num(b, "budget", required=False),
+                              need_num(b, "margin_percent", 0, 100, required=False))
+
+
+def h_analyze(b):
+    rows = [clean(r, METRIC_KEYS, 50) for r in (b.get("metrics") or [])[:366]]
+    if not rows:
+        raise BadRequest("Add some campaign metrics before running an analysis.")
+    return ai.analyze_campaign(clean(b.get("business"), BUSINESS_KEYS), clean(b.get("campaign"), CAMPAIGN_KEYS), rows)
+
+
+def h_improve(b):
+    camp = clean(b["campaign"], CAMPAIGN_KEYS) if b.get("campaign") else None
+    products = [clean(p, PRODUCT_KEYS, 200) for p in (b.get("products") or [])[:15]]
+    return ai.generate_improvements(clean(b.get("business"), BUSINESS_KEYS), camp, b.get("analysis"),
+                                    b.get("campaigns_summary"), products)
+
+
+ai_route("/api/ai/content", h_content)
+ai_route("/api/ai/campaign", h_campaign)
+ai_route("/api/ai/segments", h_segments)
+ai_route("/api/ai/offers", h_offers)
+ai_route("/api/ai/analyze-campaign", h_analyze)
+ai_route("/api/ai/improvements", h_improve)
+
+
+@app.get("/api/health")
+def health():
+    return jsonify(status="ok", model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+                   gemini_configured=bool(os.getenv("GEMINI_API_KEY")))
+
+
+@app.get("/api/usage")
+@require_auth
+def usage():
+    plan, lim = _limit(g.uid)
+    return jsonify(plan=plan, used=_used(g.uid), limit=lim, month=_month())
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", 5000)), debug=os.getenv("FLASK_DEBUG") == "1")
