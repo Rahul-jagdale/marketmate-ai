@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 @layer base {
-  html { color-scheme: light; }
+  html { color-scheme: light; scroll-behavior: smooth; }
   body { @apply bg-surface text-ink font-sans antialiased; }
   h1, h2, h3 { @apply tracking-[-0.025em]; }
   ::selection { @apply bg-accent-soft text-accent-dark; }
@@ -29,6 +29,34 @@
 }
 
 .animate-rise-in { animation: rise-in 500ms ease-out both; }
+
+[data-reveal].will-reveal {
+  opacity: 0;
+  transform: translate3d(0, 38px, 0) scale(0.985);
+  transition: opacity 750ms cubic-bezier(0.2, 0.65, 0.3, 1), transform 750ms cubic-bezier(0.2, 0.65, 0.3, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+[data-reveal].will-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  [data-reveal].will-reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
 
 nav[aria-label="Main"] { scrollbar-width: none; }
 nav[aria-label="Main"]::-webkit-scrollbar { display: none; }

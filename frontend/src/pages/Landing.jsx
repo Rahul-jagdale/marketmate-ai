@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, BarChart3, Check, ChevronDown, Lightbulb, Megaphone, Sparkles, Tag, Users } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
@@ -6,12 +6,12 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { cx } from '../components/ui.jsx';
 
 const FEATURES = [
-  { icon: Sparkles, title: 'AI Content Studio', text: 'Captions, hashtags and ads for Instagram, Facebook, WhatsApp and LinkedIn, in English, Hindi or Kannada.' },
-  { icon: Megaphone, title: 'Campaign Planner', text: 'A full plan with strategy, budget split, timeline and success metrics for any objective and budget.' },
-  { icon: Users, title: 'Customer Insights', text: 'Likely customer groups for your business, with the message and platform that could reach each.' },
-  { icon: Tag, title: 'Smart Offers', text: 'Discount and bundle ideas checked against your profit margin so promotions don’t cost you money.' },
-  { icon: BarChart3, title: 'Marketing Analytics', text: 'Track reach, clicks, conversions, sales and spend per campaign, with clear charts.' },
-  { icon: Lightbulb, title: 'AI Recommendations', text: 'Your campaign numbers turned into specific next steps, not generic tips.' },
+  { icon: Sparkles, title: 'AI Content Studio', text: 'Captions, hashtags and ads for Instagram, Facebook, WhatsApp and LinkedIn, in English, Hindi or Kannada.', image: 'photo-1495474472287-4d71bcdd2085', alt: 'Coffee being prepared for a social post example', previewLabel: 'POST PREVIEW', previewText: 'Slow mornings. Better coffee.' },
+  { icon: Megaphone, title: 'Campaign Planner', text: 'A full plan with strategy, budget split, timeline and success metrics for any objective and budget.', image: 'photo-1556761175-b413da4baf72', alt: 'Small team planning a campaign together', previewLabel: '7-DAY LAUNCH PLAN', previewText: 'Post · Story · Weekend offer' },
+  { icon: Users, title: 'Customer Insights', text: 'Likely customer groups for your business, with the message and platform that could reach each.', image: 'photo-1534528741775-53994a69daeb', alt: 'Portrait representing an example audience segment', previewLabel: 'AUDIENCE HYPOTHESIS', previewText: 'Local shoppers · Instagram' },
+  { icon: Tag, title: 'Smart Offers', text: 'Discount and bundle ideas checked against your profit margin so promotions don’t cost you money.', image: 'photo-1441986300917-64674bd600d8', alt: 'Independent retail shop for an example promotion', previewLabel: 'OFFER IDEA', previewText: 'Bundle products · protect margin' },
+  { icon: BarChart3, title: 'Marketing Analytics', text: 'Track reach, clicks, conversions, sales and spend per campaign, with clear charts.', image: 'photo-1460925895917-afdab827c52f', alt: 'Laptop displaying a marketing analytics dashboard', previewLabel: 'CAMPAIGN SNAPSHOT', previewText: 'Reach · clicks · conversions' },
+  { icon: Lightbulb, title: 'AI Recommendations', text: 'Your campaign numbers turned into specific next steps, not generic tips.', image: 'photo-1552664730-d307ca884978', alt: 'Team reviewing ideas and planning next steps', previewLabel: 'NEXT BEST STEP', previewText: 'Repurpose your top post' },
 ];
 const STEPS = [
   ['Describe your business', 'Tell us what you sell, to whom, and where. Takes about two minutes.'],
@@ -40,6 +40,31 @@ function Faq({ q, a }) {
 export default function Landing() {
   const { user } = useAuth();
   const cta = user ? '/app' : '/signup';
+
+  useEffect(() => {
+    const elements = document.querySelectorAll('[data-reveal]');
+    if (!('IntersectionObserver' in window)) {
+      elements.forEach((element) => element.classList.add('is-visible'));
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -36px 0px' });
+
+    elements.forEach((element) => {
+      element.classList.add('will-reveal');
+      observer.observe(element);
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <div className="overflow-hidden bg-[#FBF7F1]">
       <header className="sticky top-0 z-20 border-b border-line/70 bg-[#FBF7F1]/90 backdrop-blur-xl">
@@ -97,36 +122,38 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="border-y border-line/70 bg-white">
-        <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-16">
-          <div className="max-w-2xl"><p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Made for your day-to-day</p><h2 className="mt-3 text-3xl font-semibold sm:text-4xl">Big-agency thinking.<br />Built for your business.</h2>
-          <p className="mt-4 leading-7 text-ink-muted">Most owners handle marketing between customers. MarketMate brings your content, campaigns, and insights together so you can make every moment count.</p></div>
-          <div className="mt-8 grid gap-4 sm:grid-cols-3">
-            {[[Sparkles, 'Save time on content', 'Get a thoughtful starting point for your next post instead of staring at a blank screen.'], [Tag, 'Make your budget count', 'Shape affordable campaigns and offers around what your business can spend.'], [BarChart3, 'Learn as you grow', 'Track results in one place and use them to choose your next move.']].map(([Icon, t, d], i) => (
-              <div key={t} className="group rounded-2xl border border-line bg-[#FAFBF8] p-6 transition hover:-translate-y-1 hover:border-accent/20 hover:bg-white hover:shadow-soft"><div className={`mb-5 flex h-11 w-11 items-center justify-center rounded-2xl ${i === 1 ? 'bg-amber-100 text-amber-700' : 'bg-accent-soft text-accent'}`}><Icon className="h-5 w-5" /></div><h3 className="text-base font-semibold">{t}</h3><p className="mt-2 text-sm leading-6 text-ink-muted">{d}</p></div>))}
-          </div>
+      <section id="features" className="mx-auto max-w-7xl scroll-mt-16 px-5 py-16 sm:px-8 sm:py-20" data-reveal>
+        <div className="mx-auto max-w-2xl text-center"><p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">See what you can create</p><h2 className="mt-3 text-3xl font-semibold sm:text-4xl">Your marketing toolkit, with examples</h2>
+        <p className="mt-4 leading-7 text-ink-muted">A visual preview of how each tool can help. Examples are illustrative—your results depend on your business details.</p></div>
+        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {FEATURES.map(({ icon: Icon, title, text, image, alt, previewLabel, previewText }, i) => (
+            <article key={title} data-reveal style={{ '--reveal-delay': `${(i % 3) * 120}ms` }} className="group overflow-hidden rounded-2xl border border-line bg-white shadow-card transition duration-300 hover:-translate-y-1.5 hover:border-accent/25 hover:shadow-soft">
+              <div className="relative aspect-[16/10] overflow-hidden bg-[#F4E9DE]">
+                <img src={`https://images.unsplash.com/${image}?auto=format&fit=crop&w=900&q=80`} alt={alt} loading="lazy" className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#241b16]/75 via-transparent to-transparent" />
+                <span className="absolute left-4 top-4 rounded-full border border-white/30 bg-[#241b16]/45 px-2.5 py-1 text-[9px] font-bold tracking-[0.12em] text-white backdrop-blur">{previewLabel}</span>
+                <p className="absolute bottom-4 left-4 right-4 text-sm font-semibold text-white sm:text-base">{previewText}</p>
+              </div>
+              <div className="p-5">
+                <div className="mb-3 inline-flex rounded-xl bg-accent-soft p-2.5 text-accent"><Icon className="h-4 w-4" /></div>
+                <h3 className="text-base font-semibold">{title}</h3>
+                <p className="mt-2 text-sm leading-6 text-ink-muted">{text}</p>
+              </div>
+            </article>
+          ))}
         </div>
       </section>
 
-      <section id="features" className="mx-auto max-w-7xl scroll-mt-16 px-5 py-16 sm:px-8 sm:py-20">
-        <div className="mx-auto max-w-2xl text-center"><p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Everything in one place</p><h2 className="mt-3 text-3xl font-semibold sm:text-4xl">Your complete marketing toolkit</h2>
-        <p className="mt-4 leading-7 text-ink-muted">Useful tools to help you create, connect with customers, and see what’s working.</p></div>
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map(({ icon: Icon, title, text }) => (
-            <div key={title} className="group rounded-2xl border border-line bg-white p-6 transition duration-200 hover:-translate-y-1 hover:border-accent/20 hover:shadow-soft"><div className="mb-5 inline-flex rounded-2xl bg-accent-soft p-3 text-accent transition group-hover:bg-accent group-hover:text-white"><Icon className="h-5 w-5" /></div><h3 className="text-base font-semibold">{title}</h3><p className="mt-2 text-sm leading-6 text-ink-muted">{text}</p><div className="mt-5 flex items-center gap-1 text-xs font-semibold text-accent opacity-0 transition group-hover:opacity-100">Explore feature <ArrowRight className="h-3 w-3" /></div></div>))}
-        </div>
-      </section>
-
-      <section id="how" className="scroll-mt-16 border-y border-line/70 bg-white">
+      <section id="how" className="scroll-mt-16 border-y border-line/70 bg-white" data-reveal>
         <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Simple by design</p><h2 className="mt-3 text-3xl font-semibold sm:text-4xl">From first idea to better results</h2></div><p className="max-w-md text-sm leading-6 text-ink-muted">A few simple steps to get your marketing moving—without a complicated setup.</p></div>
           <ol className="mt-9 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map(([t, d], i) => (<li key={t} className="relative rounded-2xl border border-line bg-[#FFFCF8] p-6"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#2D2825] text-sm font-bold text-[#FFD3C0]">{String(i + 1).padStart(2, '0')}</span><h3 className="mt-5 text-base font-semibold">{t}</h3><p className="mt-2 text-sm leading-6 text-ink-muted">{d}</p>{i < STEPS.length - 1 && <ArrowRight className="absolute right-5 top-8 hidden h-4 w-4 text-accent/50 lg:block" />}</li>))}
+              {STEPS.map(([t, d], i) => (<li key={t} data-reveal style={{ '--reveal-delay': `${i * 80}ms` }} className="relative rounded-2xl border border-line bg-[#FFFCF8] p-6"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#2D2825] text-sm font-bold text-[#FFD3C0]">{String(i + 1).padStart(2, '0')}</span><h3 className="mt-5 text-base font-semibold">{t}</h3><p className="mt-2 text-sm leading-6 text-ink-muted">{d}</p>{i < STEPS.length - 1 && <ArrowRight className="absolute right-5 top-8 hidden h-4 w-4 text-accent/50 lg:block" />}</li>))}
           </ol>
         </div>
       </section>
 
-      <section id="pricing" className="mx-auto max-w-5xl scroll-mt-16 px-5 py-16 sm:px-8 sm:py-20">
+      <section id="pricing" className="mx-auto max-w-5xl scroll-mt-16 px-5 py-16 sm:px-8 sm:py-20" data-reveal>
         <div className="mx-auto max-w-xl text-center"><p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Pricing that grows with you</p><h2 className="mt-3 text-3xl font-semibold sm:text-4xl">Start small. Grow confidently.</h2><p className="mt-4 leading-7 text-ink-muted">Try the essentials for free and move up when your business is ready.</p></div>
         <div className="mt-10 grid gap-5 md:grid-cols-2">
           {[{ n: 'Free', p: '₹0', s: 'forever', items: ['Limited AI generations each month', 'Basic campaign planning', 'Basic analytics', 'Content history'], cta: 'Get started free', hi: false },
@@ -142,12 +169,12 @@ export default function Landing() {
         <p className="mt-4 text-center text-xs text-ink-muted">Prototype pricing for illustration. Payments are not enabled yet.</p>
       </section>
 
-      <section id="faq" className="mx-auto max-w-3xl scroll-mt-16 px-5 pb-16 sm:px-8 sm:pb-20">
+      <section id="faq" className="mx-auto max-w-3xl scroll-mt-16 px-5 pb-16 sm:px-8 sm:pb-20" data-reveal>
         <div className="mb-7 text-center"><p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Good to know</p><h2 className="mt-3 text-3xl font-semibold">Frequently asked questions</h2></div>
         {FAQ.map(([q, a]) => <Faq key={q} q={q} a={a} />)}
       </section>
 
-      <section className="px-5 pb-8 sm:px-8">
+      <section className="px-5 pb-8 sm:px-8" data-reveal>
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 overflow-hidden rounded-[2rem] bg-[#2D2825] px-7 py-9 text-white sm:px-10 sm:py-12 md:flex-row md:items-center">
           <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#FFC2A6]">Your next chapter starts here</p><h2 className="mt-3 max-w-xl text-2xl font-semibold sm:text-3xl">Ready to make marketing work harder for you?</h2></div>
           <Link to={cta} className="btn bg-white text-[#2D2825] hover:-translate-y-0.5 hover:bg-[#FFF2EC]">{user ? 'Open dashboard' : 'Get started for free'}<ArrowRight className="h-4 w-4" /></Link>
