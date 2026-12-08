@@ -4,5 +4,5 @@ const url = import.meta.env.VITE_SUPABASE_URL;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const supabaseConfigured = Boolean(url && anonKey);
-export const demoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+export const demoMode = !supabaseConfigured || import.meta.env.VITE_DEMO_MODE === 'true';
 export const supabase = supabaseConfigured ? createClient(url, anonKey) : null;
