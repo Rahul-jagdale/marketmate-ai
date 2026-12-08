@@ -26,12 +26,12 @@ marketmate-ai/
 ```
 
 ## 1. Prerequisites
-Node.js 18+, Python 3.10+, a Supabase account and a Gemini API key.
+Node.js 20+, Python 3.10+, a Supabase account and a Gemini API key.
 
 ## 2. Supabase setup
 1. Create a project at <https://supabase.com/dashboard> and choose a nearby region.
 2. In **Project Settings → API**, copy the Project URL, anon/public key, and service_role key. The service_role key is server-only; never put it in frontend variables or commit it.
-3. Open **SQL Editor**, paste and run [`supabase/migrations/20261207000000_initial_schema.sql`](./supabase/migrations/20261207000000_initial_schema.sql). It creates the profile/data/usage tables, ownership policies, indexes, updated-at triggers, atomic quota RPC, and the media bucket/policies.
+3. Open **SQL Editor** and run every SQL file in [`supabase/migrations/`](./supabase/migrations/) in filename order. These migrations create the profile/data/usage tables, ownership policies, indexes, quota RPCs, and media bucket/policies.
 4. In **Authentication → Providers**, enable Email. For immediate signup without email confirmation in this prototype, turn off **Confirm email**; otherwise confirm the signup link before logging in.
 5. Add your local and deployed frontend URLs under **Authentication → URL Configuration** (site URL and redirect URLs).
 6. Put the project URL and anon key in `frontend/.env`; put the project URL and service_role key in `backend/.env`.

@@ -14,8 +14,8 @@ from supabase import Client, create_client  # noqa: E402
 from services import gemini_service as ai  # noqa: E402
 from services.gemini_service import AIServiceError  # noqa: E402
 
-SUPABASE_URL = os.getenv("https://mjpnphwbjnlgjffdtyvj.supabase.co/rest/v1/")
-SUPABASE_SERVICE_ROLE_KEY = os.getenv("sb_publishable_LUAHRxyRUuzmpQSIYT53uA_SVmJFt2P")
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
     raise RuntimeError("Supabase credentials missing. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.")
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
@@ -112,11 +112,19 @@ def _used(uid):
     return int(rows[0]["count"]) if rows else 0
 
 
-def _increment_usage(uid, limit):
+def _increment_usage(uid, limit, month):
     result = supabase.rpc("increment_ai_usage", {
-        "p_owner_id": uid, "p_month": _month(), "p_limit": limit,
+        "p_owner_id": uid, "p_month": month, "p_limit": limit,
     }).execute()
     return result.data is True
+
+
+def _release_usage(uid, month):
+    result = supabase.rpc("release_ai_usage", {
+        "p_owner_id": uid, "p_month": month,
+    }).execute()
+    if result.data is not True:
+        raise RuntimeError("Could not release the reserved AI generation quota.")
 
 
 def ai_route(path, handler):
@@ -124,19 +132,22 @@ def ai_route(path, handler):
     @require_auth
     def view():
         body = request.get_json(silent=True) or {}
-        try:
-            plan, lim = _limit(g.uid)
-            if _used(g.uid) >= lim:
-                return jsonify(error=f"You've used all {lim} AI generations for this month on the {plan.title()} plan.",
-                               code="quota_exceeded"), 429
-            result = handler(body)
-        except BadRequest as e:
-            return jsonify(error=str(e), code="invalid_input"), 400
-        except AIServiceError as e:
-            return jsonify(error=e.message, code="ai_error", retryable=e.retryable), e.status
-        if not _increment_usage(g.uid, lim):
+        plan, lim = _limit(g.uid)
+        month = _month()
+        if not _increment_usage(g.uid, lim, month):
             return jsonify(error=f"You've used all {lim} AI generations for this month on the {plan.title()} plan.",
                            code="quota_exceeded"), 429
+        try:
+            result = handler(body)
+        except BadRequest as e:
+            _release_usage(g.uid, month)
+            return jsonify(error=str(e), code="invalid_input"), 400
+        except AIServiceError as e:
+            _release_usage(g.uid, month)
+            return jsonify(error=e.message, code="ai_error", retryable=e.retryable), e.status
+        except Exception:
+            _release_usage(g.uid, month)
+            raise
         return jsonify(result)
     return view
 
