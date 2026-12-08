@@ -12,6 +12,7 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [plan, setPlan] = useState('free');
   const [used, setUsed] = useState(0);
+  const [limit, setLimit] = useState(30);
   const month = new Date().toISOString().slice(0, 7);
 
   useEffect(() => {
@@ -21,13 +22,13 @@ export default function Settings() {
       .then(([profile, usage]) => {
         if (!active) return;
         setPlan(profile.plan || 'free');
+        setLimit(usage.limit || ((profile.plan || 'free') === 'pro' ? 500 : 30));
         setUsed(usage.used || 0);
       })
       .catch((error) => toast(error.message, 'error'));
     return () => { active = false; };
   }, [user.uid, month]);
 
-  const limit = plan === 'pro' ? 500 : 30;
   return (
     <>
       <PageHeader title="Settings" subtitle="Account, plan and security." />

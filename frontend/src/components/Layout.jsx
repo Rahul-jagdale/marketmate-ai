@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { BarChart3, ChevronRight, Lightbulb, LayoutDashboard, LogOut, Megaphone, Menu, Package, Settings, Sparkles, Store, Tag, Users, X } from 'lucide-react';
 import Logo from './Logo.jsx';
@@ -62,20 +62,46 @@ function SidebarContent({ onNavigate }) {
 
 export default function Layout() {
   const [open, setOpen] = useState(false);
+  const menuButtonRef = useRef(null);
+  const mobileMenuRef = useRef(null);
   const { pathname } = useLocation();
   const currentPage = PAGE_NAMES[pathname] || 'Overview';
+  useEffect(() => {
+    if (!open) return undefined;
+    const previousFocus = document.activeElement;
+    const getFocusable = () => mobileMenuRef.current?.querySelectorAll('a[href], button:not([disabled])') || [];
+    getFocusable()[0]?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Tab') return;
+      const items = getFocusable();
+      if (!items.length) return;
+      if (event.shiftKey && document.activeElement === items[0]) {
+        event.preventDefault();
+        items[items.length - 1].focus();
+      } else if (!event.shiftKey && document.activeElement === items[items.length - 1]) {
+        event.preventDefault();
+        items[0].focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      (menuButtonRef.current || previousFocus)?.focus?.();
+    };
+  }, [open]);
   return (
     <div className="min-h-screen bg-surface">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[264px] shadow-[8px_0_30px_rgba(16,40,32,0.06)] lg:block"><SidebarContent /></aside>
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line/80 bg-white/90 px-4 py-3 backdrop-blur-xl lg:hidden">
         <Logo size={24} />
-        <button onClick={() => setOpen(true)} aria-label="Open menu" className="rounded-xl border border-line p-2 text-ink-muted transition hover:bg-surface"><Menu className="h-5 w-5" /></button>
+        <button ref={menuButtonRef} onClick={() => setOpen(true)} aria-label="Open menu" aria-haspopup="dialog" aria-expanded={open} aria-controls="mobile-navigation" className="rounded-xl border border-line p-2 text-ink-muted transition hover:bg-surface"><Menu aria-hidden="true" className="h-5 w-5" /></button>
       </header>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-[#2D2825]/55 backdrop-blur-sm" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 shadow-pop">
-            <button onClick={() => setOpen(false)} aria-label="Close menu" className="absolute right-3 top-5 z-10 rounded-lg p-1.5 text-white/70 hover:bg-white/10"><X className="h-4 w-4" /></button>
+          <div className="absolute inset-0 bg-[#2D2825]/55 backdrop-blur-sm" aria-hidden="true" onClick={() => setOpen(false)} />
+          <aside ref={mobileMenuRef} id="mobile-navigation" role="dialog" aria-modal="true" aria-label="Mobile navigation" className="absolute inset-y-0 left-0 w-72 shadow-pop">
+            <button type="button" onClick={() => setOpen(false)} aria-label="Close menu" className="absolute right-3 top-5 z-10 rounded-lg p-1.5 text-white/70 hover:bg-white/10"><X className="h-4 w-4" /></button>
             <SidebarContent onNavigate={() => setOpen(false)} />
           </aside>
         </div>

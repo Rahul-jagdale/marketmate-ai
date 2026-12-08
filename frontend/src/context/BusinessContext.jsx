@@ -24,15 +24,17 @@ export function BusinessProvider({ children }) {
       return undefined;
     }
     let active = true;
+    let latestRequest = 0;
     const load = async () => {
+      const requestId = ++latestRequest;
       setLoading(true);
       try {
         const docs = await listItems('businesses', user.uid);
-        if (active) setBusiness(docs[0] || null);
+        if (active && requestId === latestRequest) setBusiness(docs[0] || null);
       } catch (error) {
-        if (active) console.error('Could not load business:', error);
+        if (active && requestId === latestRequest) console.error('Could not load business:', error);
       } finally {
-        if (active) setLoading(false);
+        if (active && requestId === latestRequest) setLoading(false);
       }
     };
     load();
@@ -41,6 +43,7 @@ export function BusinessProvider({ children }) {
     window.addEventListener('focus', onChanged);
     return () => {
       active = false;
+      latestRequest += 1;
       window.removeEventListener('marketmate-data-change', onChanged);
       window.removeEventListener('focus', onChanged);
     };

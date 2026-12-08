@@ -1,24 +1,35 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { AlertCircle, Check, CheckCircle2, Copy, Loader2, X } from 'lucide-react';
 
 export const cx = (...a) => a.filter(Boolean).join(' ');
 
 export function Button({ variant = 'primary', size, loading, icon: Icon, children, className, ...props }) {
   return (
-    <button className={cx(`btn-${variant}`, size === 'sm' && 'btn-sm', className)} disabled={loading || props.disabled} {...props}>
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : Icon ? <Icon className="h-4 w-4" /> : null}
+    <button {...props} className={cx(`btn-${variant}`, size === 'sm' && 'btn-sm', className)} disabled={loading || props.disabled} aria-busy={loading || undefined}>
+      {loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : Icon ? <Icon aria-hidden="true" className="h-4 w-4" /> : null}
       {children}
     </button>
   );
 }
 
 export function Field({ label, error, hint, required, children, className }) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  const nativeControl = isValidElement(children) && ['input', 'textarea', 'select'].includes(children.type);
+  const describedBy = [children?.props?.['aria-describedby'], hint && !error && hintId, error && errorId].filter(Boolean).join(' ') || undefined;
+  const control = isValidElement(children)
+    ? cloneElement(children, nativeControl
+      ? { id: children.props.id || id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : children.props['aria-invalid'] }
+      : { 'aria-labelledby': children.props['aria-labelledby'] || (label ? labelId : undefined), role: children.props.role || 'group' })
+    : children;
   return (
     <div className={className}>
-      {label && <label className="label">{label}{required && <span className="text-accent"> *</span>}</label>}
-      {children}
-      {hint && !error && <p className="mt-1 text-xs text-ink-muted">{hint}</p>}
-      {error && <p className="mt-1 text-xs text-red-600" role="alert">{error}</p>}
+      {label && <label id={labelId} htmlFor={nativeControl ? (children.props.id || id) : undefined} className="label">{label}{required && <span className="text-accent"> *</span>}</label>}
+      {control}
+      {hint && !error && <p id={hintId} className="mt-1 text-xs text-ink-muted">{hint}</p>}
+      {error && <p id={errorId} className="mt-1 text-xs text-red-600" role="alert">{error}</p>}
     </div>
   );
 }
@@ -26,7 +37,7 @@ export function Field({ label, error, hint, required, children, className }) {
 export function Input({ label, error, hint, required, className, ...props }) {
   return (
     <Field label={label} error={error} hint={hint} required={required} className={className}>
-      <input className={cx('input', error && 'border-red-300')} aria-invalid={!!error} {...props} />
+      <input className={cx('input', error && 'border-red-300')} aria-invalid={!!error} required={required} {...props} />
     </Field>
   );
 }
@@ -34,7 +45,7 @@ export function Input({ label, error, hint, required, className, ...props }) {
 export function Textarea({ label, error, hint, required, className, rows = 3, ...props }) {
   return (
     <Field label={label} error={error} hint={hint} required={required} className={className}>
-      <textarea rows={rows} className={cx('input resize-y', error && 'border-red-300')} aria-invalid={!!error} {...props} />
+      <textarea rows={rows} className={cx('input resize-y', error && 'border-red-300')} aria-invalid={!!error} required={required} {...props} />
     </Field>
   );
 }
@@ -42,7 +53,7 @@ export function Textarea({ label, error, hint, required, className, rows = 3, ..
 export function Select({ label, error, hint, required, options, placeholder, className, ...props }) {
   return (
     <Field label={label} error={error} hint={hint} required={required} className={className}>
-      <select className={cx('input', error && 'border-red-300')} aria-invalid={!!error} {...props}>
+      <select className={cx('input', error && 'border-red-300')} aria-invalid={!!error} required={required} {...props}>
         {placeholder && <option value="">{placeholder}</option>}
         {options.map((o) => {
           const v = typeof o === 'string' ? o : o.value;
@@ -100,7 +111,7 @@ export function ErrorBanner({ message, onRetry }) {
     <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800" role="alert">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       <p className="flex-1">{message}</p>
-      {onRetry && <button onClick={onRetry} className="font-medium underline">Retry</button>}
+      {onRetry && <button type="button" onClick={onRetry} className="font-medium underline">Retry</button>}
     </div>
   );
 }
@@ -135,16 +146,35 @@ export function StatCard({ label, value, hint, icon: Icon }) {
 }
 
 export function Modal({ open, onClose, title, children, wide, footer }) {
+  const dialogRef = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
-    const h = (e) => e.key === 'Escape' && onClose();
+    const previouslyFocused = document.activeElement;
+    const focusable = () => dialogRef.current?.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') || [];
+    focusable()[0]?.focus();
+    const h = (e) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Tab') return;
+      const items = focusable();
+      if (!items.length) return;
+      if (e.shiftKey && document.activeElement === items[0]) {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      } else if (!e.shiftKey && document.activeElement === items[items.length - 1]) {
+        e.preventDefault();
+        items[0].focus();
+      }
+    };
     document.addEventListener('keydown', h);
-    return () => document.removeEventListener('keydown', h);
+    return () => {
+      document.removeEventListener('keydown', h);
+      previouslyFocused?.focus?.();
+    };
   }, [open, onClose]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/30 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className={cx('flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-pop sm:rounded-xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} className={cx('flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-pop sm:rounded-xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h2 className="text-base font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-ink-muted hover:bg-surface"><X className="h-4 w-4" /></button>
@@ -195,7 +225,7 @@ export function ToastProvider({ children }) {
       {children}
       <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className="flex items-center gap-2 rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm shadow-pop">
+          <div key={t.id} role={t.type === 'error' ? 'alert' : 'status'} aria-atomic="true" className="flex items-center gap-2 rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm shadow-pop">
             {t.type === 'error' ? <AlertCircle className="h-4 w-4 text-red-600" /> : <CheckCircle2 className="h-4 w-4 text-accent" />}
             {t.message}
           </div>

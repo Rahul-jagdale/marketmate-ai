@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { demoMode } from './supabase';
 import { listItems } from './db';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -9,6 +9,7 @@ export function useCollection(name) {
   const { user } = useAuth();
   const { business } = useBusiness();
   const [state, setState] = useState({ raw: [], loading: true, error: null });
+  const latestRequest = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -16,13 +17,15 @@ export function useCollection(name) {
       setState({ raw: [], loading: false, error: null });
       return undefined;
     }
+    setState({ raw: [], loading: true, error: null });
     const load = async () => {
+      const requestId = ++latestRequest.current;
       setState((s) => ({ ...s, loading: true }));
       try {
         const raw = await listItems(name, user.uid);
-        if (active) setState({ raw, loading: false, error: null });
+        if (active && requestId === latestRequest.current) setState({ raw, loading: false, error: null });
       } catch (err) {
-        if (active) setState({ raw: [], loading: false, error: 'Could not load data: ' + err.message });
+        if (active && requestId === latestRequest.current) setState({ raw: [], loading: false, error: 'Could not load data: ' + err.message });
       }
     };
     load();
@@ -33,6 +36,7 @@ export function useCollection(name) {
     window.addEventListener('focus', onChange);
     return () => {
       active = false;
+      latestRequest.current += 1;
       window.removeEventListener('marketmate-data-change', onChange);
       window.removeEventListener('focus', onChange);
     };

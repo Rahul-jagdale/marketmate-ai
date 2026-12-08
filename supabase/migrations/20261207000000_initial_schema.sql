@@ -247,15 +247,21 @@ revoke all on function public.increment_ai_usage(uuid, text, integer) from publi
 grant execute on function public.increment_ai_usage(uuid, text, integer) to service_role;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('marketmate-media', 'marketmate-media', true, 2097152, array['image/*'])
+values ('marketmate-media', 'marketmate-media', false, 2097152, array['image/*'])
 on conflict (id) do update
-  set public = excluded.public,
+  set public = false,
       file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "Public can read MarketMate media" on storage.objects;
-create policy "Public can read MarketMate media" on storage.objects
-  for select using (bucket_id = 'marketmate-media');
+drop policy if exists "Owners can read MarketMate media" on storage.objects;
+create policy "Owners can read MarketMate media" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'marketmate-media'
+    and (storage.foldername(name))[1] = 'users'
+    and (storage.foldername(name))[2] = (select auth.uid())::text
+  );
 drop policy if exists "Owners can upload MarketMate media" on storage.objects;
 create policy "Owners can upload MarketMate media" on storage.objects
   for insert to authenticated

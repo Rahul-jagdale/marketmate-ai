@@ -41,8 +41,9 @@ Node.js 20+, Python 3.10+, a Supabase account and a Gemini API key.
 - `businesses`: one business per account.
 - `products`, `content`, `campaigns`, `customer_segments`, `offers`, `analytics`, `recommendations`: owner/business-scoped records. App-specific flexible fields are stored in JSONB `data`; row IDs, owner IDs, business IDs and timestamps are relational columns.
 - `ai_usage`: per-owner monthly generation counters. Clients may read their own counters but cannot write them.
-- RLS policies enforce ownership on every client query. The server-only quota RPC increments usage atomically and respects each account's configured limit.
-- `marketmate-media` is a public-read bucket for images (maximum 2 MB, image MIME types only). Upload, update and delete require an authenticated user and a `users/{auth.uid()}/...` path.
+- RLS policies enforce ownership on every client query. Server-only RPCs enforce atomic monthly quotas and per-minute AI request limits.
+- Flexible JSONB records are limited to 1 MiB per row, and Flask AI requests default to a 1 MiB body limit.
+- `marketmate-media` is a private bucket for images (maximum 2 MB, image MIME types only). Read, upload, update and delete require an authenticated user and a `users/{auth.uid()}/...` path; the client uses one-hour signed URLs.
 
 ## 3. Gemini API key
 Create a key at <https://aistudio.google.com/apikey> and put it in `backend/.env`.
@@ -96,6 +97,10 @@ All AI and usage requests require `Authorization: Bearer <Supabase access token>
 ## Deployment
 - Frontend: build with `npm run build`, host `dist/` on Netlify, Vercel or another static host; set the `VITE_*` variables.
 - Backend: run `gunicorn app:app` on Render / Railway / Cloud Run; set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, and `FRONTEND_ORIGINS`.
+
+## Tests
+- Backend: from `backend/`, run `python -m unittest discover -s tests -v`.
+- Frontend: from `frontend/`, run `npm test` and `npm run build`.
 
 ## Known limits
 - One business per account.

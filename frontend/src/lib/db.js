@@ -23,9 +23,46 @@ function notifyDataChange(col) {
   window.dispatchEvent(new CustomEvent('marketmate-data-change', { detail: { col } }));
 }
 
-function fromRow(row) {
+const MEDIA_FIELDS = [['logoUrl', 'logoPath'], ['imageUrl', 'imagePath']];
+
+function mediaPathFromUrl(value) {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const pathname = new URL(value, import.meta.env.VITE_SUPABASE_URL).pathname;
+    const match = pathname.match(/\/storage\/v1\/object\/(?:public|sign)\/marketmate-media\/(.+)$/);
+    return match ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function storedMediaData(data) {
+  const stored = { ...data };
+  for (const [urlKey, pathKey] of MEDIA_FIELDS) {
+    const path = stored[pathKey] || mediaPathFromUrl(stored[urlKey]);
+    if (path) {
+      stored[pathKey] = path;
+      delete stored[urlKey];
+    }
+  }
+  return stored;
+}
+
+async function withSignedMedia(data) {
+  const result = { ...data };
+  for (const [urlKey, pathKey] of MEDIA_FIELDS) {
+    const path = result[pathKey] || mediaPathFromUrl(result[urlKey]);
+    if (!path) continue;
+    result[pathKey] = path;
+    const { data: signed, error } = await supabase.storage.from('marketmate-media').createSignedUrl(path, 3600);
+    result[urlKey] = error ? '' : signed.signedUrl;
+  }
+  return result;
+}
+
+async function fromRow(row) {
   return {
-    ...row.data,
+    ...await withSignedMedia(row.data || {}),
     id: row.id,
     ownerId: row.owner_id,
     businessId: row.business_id,
@@ -35,7 +72,7 @@ function fromRow(row) {
 }
 
 function toRow(col, data, ownerId, businessId) {
-  const row = { data, owner_id: ownerId };
+  const row = { data: storedMediaData(data), owner_id: ownerId };
   if (col !== 'businesses') row.business_id = businessId;
   return row;
 }
@@ -44,7 +81,7 @@ export async function listItems(col, ownerId) {
   if (demoMode) return demoRead(col).filter((item) => item.ownerId === ownerId);
   const { data, error } = await table(col).select('*').eq('owner_id', ownerId).order('created_at', { ascending: true });
   if (error) throw error;
-  return data.map(fromRow);
+  return Promise.all(data.map(fromRow));
 }
 
 export async function getProfile(uid) {
@@ -73,7 +110,7 @@ export const updateItem = async (col, id, data) => {
   }
   const { data: current, error: readError } = await table(col).select('data').eq('id', id).single();
   if (readError) throw readError;
-  const { error } = await table(col).update({ data: { ...current.data, ...data }, updated_at: new Date().toISOString() }).eq('id', id);
+  const { error } = await table(col).update({ data: storedMediaData({ ...current.data, ...data }), updated_at: new Date().toISOString() }).eq('id', id);
   if (error) throw error;
   notifyDataChange(col);
 };
@@ -140,5 +177,7 @@ export async function uploadImage(file, uid, folder) {
   const path = `users/${uid}/${folder}/${Date.now()}-${safeName}`;
   const { error } = await supabase.storage.from('marketmate-media').upload(path, file, { contentType: file.type });
   if (error) throw error;
-  return supabase.storage.from('marketmate-media').getPublicUrl(path).data.publicUrl;
+  const { data, error: signingError } = await supabase.storage.from('marketmate-media').createSignedUrl(path, 3600);
+  if (signingError) throw signingError;
+  return data.signedUrl;
 }

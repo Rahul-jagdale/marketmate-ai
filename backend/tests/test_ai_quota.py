@@ -20,6 +20,7 @@ class AIQuotaReservationTests(unittest.TestCase):
         self.patches = [
             patch.object(backend, "supabase", self.supabase),
             patch.object(backend, "_limit", return_value=("free", 30)),
+            patch.object(backend, "_reserve_ai_rate_limit", return_value=True),
             patch.object(
                 backend,
                 "_increment_usage",
@@ -90,6 +91,63 @@ class AIQuotaReservationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(self.events, ["reserve", "generate", "release"])
+
+    def test_rate_limit_denial_stops_before_quota_or_ai(self):
+        with patch.object(backend, "_reserve_ai_rate_limit", return_value=False), \
+             patch.object(backend, "_increment_usage") as reserve_quota, \
+             patch.object(backend.ai, "generate_content") as generate:
+            response = self.post_content()
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json["code"], "rate_limited")
+        reserve_quota.assert_not_called()
+        generate.assert_not_called()
+
+    def test_unauthenticated_request_is_rejected(self):
+        with patch.object(backend.ai, "generate_content") as generate:
+            response = self.client.post("/api/ai/content", json={})
+
+        self.assertEqual(response.status_code, 401)
+        generate.assert_not_called()
+
+    def test_oversized_request_is_rejected(self):
+        payload = b'{"payload":"' + b"x" * (backend.app.config["MAX_CONTENT_LENGTH"] + 1) + b'"}'
+        response = self.client.post(
+            "/api/ai/content",
+            headers={"Authorization": "Bearer test-token", "Content-Type": "application/json"},
+            data=payload,
+        )
+
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json["code"], "request_too_large")
+
+    def test_invalid_input_releases_quota_without_calling_ai(self):
+        self.reservation_succeeds = True
+        with patch.object(backend.ai, "generate_content") as generate:
+            response = self.client.post(
+                "/api/ai/content",
+                headers={"Authorization": "Bearer test-token"},
+                json={"business": {}, "product": {}, "platform": "unknown"},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["code"], "invalid_input")
+        generate.assert_not_called()
+        self.assertEqual(self.events, ["reserve", "release"])
+
+    def test_invalid_collection_shapes_return_client_error(self):
+        self.reservation_succeeds = True
+        with patch.object(backend.ai, "generate_improvements") as generate:
+            response = self.client.post(
+                "/api/ai/improvements",
+                headers={"Authorization": "Bearer test-token"},
+                json={"business": {}, "analysis": []},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["code"], "invalid_input")
+        generate.assert_not_called()
+        self.assertEqual(self.events, ["reserve", "release"])
 
 
 if __name__ == "__main__":

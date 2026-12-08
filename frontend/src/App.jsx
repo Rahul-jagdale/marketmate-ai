@@ -1,23 +1,27 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { BusinessProvider, useBusiness } from './context/BusinessContext.jsx';
 import { supabaseConfigured, demoMode } from './lib/supabase.js';
 import { Spinner } from './components/ui.jsx';
 import Layout from './components/Layout.jsx';
-import Landing from './pages/Landing.jsx';
-import { ForgotPassword, Login, Signup } from './pages/Auth.jsx';
-import Onboarding from './pages/Onboarding.jsx';
-import Overview from './pages/Overview.jsx';
-import MyBusiness from './pages/MyBusiness.jsx';
-import Products from './pages/Products.jsx';
-import ContentStudio from './pages/ContentStudio.jsx';
-import CampaignPlanner from './pages/CampaignPlanner.jsx';
-import CustomerInsights from './pages/CustomerInsights.jsx';
-import SmartOffers from './pages/SmartOffers.jsx';
-import Analytics from './pages/Analytics.jsx';
-import Recommendations from './pages/Recommendations.jsx';
-import Settings from './pages/Settings.jsx';
 import Logo from './components/Logo.jsx';
+
+const Landing = lazy(() => import('./pages/Landing.jsx'));
+const Login = lazy(() => import('./pages/Auth.jsx').then((module) => ({ default: module.Login })));
+const Signup = lazy(() => import('./pages/Auth.jsx').then((module) => ({ default: module.Signup })));
+const ForgotPassword = lazy(() => import('./pages/Auth.jsx').then((module) => ({ default: module.ForgotPassword })));
+const Onboarding = lazy(() => import('./pages/Onboarding.jsx'));
+const Overview = lazy(() => import('./pages/Overview.jsx'));
+const MyBusiness = lazy(() => import('./pages/MyBusiness.jsx'));
+const Products = lazy(() => import('./pages/Products.jsx'));
+const ContentStudio = lazy(() => import('./pages/ContentStudio.jsx'));
+const CampaignPlanner = lazy(() => import('./pages/CampaignPlanner.jsx'));
+const CustomerInsights = lazy(() => import('./pages/CustomerInsights.jsx'));
+const SmartOffers = lazy(() => import('./pages/SmartOffers.jsx'));
+const Analytics = lazy(() => import('./pages/Analytics.jsx'));
+const Recommendations = lazy(() => import('./pages/Recommendations.jsx'));
+const Settings = lazy(() => import('./pages/Settings.jsx'));
 
 function SetupNeeded() {
   return (
@@ -49,6 +53,9 @@ export default function App() {
   return (
     <AuthProvider>
       <BusinessProvider>
+        <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-ink focus:shadow-pop">Skip to main content</a>
+        <div id="main-content" tabIndex={-1}>
+        <Suspense fallback={<Spinner label="Loading page" />}>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
@@ -69,6 +76,8 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
+        </div>
       </BusinessProvider>
     </AuthProvider>
   );

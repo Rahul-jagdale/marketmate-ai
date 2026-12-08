@@ -21,8 +21,14 @@ if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("MAX_REQUEST_BYTES", 1_048_576))
 CORS(app, origins=[o.strip() for o in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",")],
      allow_headers=["Authorization", "Content-Type"])
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify(error="Request body is too large.", code="request_too_large"), 413
 
 PLATFORMS = ["Instagram", "Facebook", "WhatsApp", "LinkedIn"]
 CONTENT_TYPES = ["Promotional captions", "Product descriptions", "Advertisement copy", "Festival promotions",
@@ -80,6 +86,15 @@ def need_num(body, key, lo=0, hi=1e9, required=True):
     return v
 
 
+def need_list(body, key, limit):
+    value = body.get(key, [])
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise BadRequest(f"'{key}' must be a list.")
+    return value[:limit]
+
+
 def require_auth(fn):
     @functools.wraps(fn)
     def wrapper(*a, **kw):
@@ -96,7 +111,7 @@ def require_auth(fn):
 
 
 def _month():
-    return datetime.datetime.utcnow().strftime("%Y-%m")
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m")
 
 
 def _limit(uid):
@@ -119,6 +134,14 @@ def _increment_usage(uid, limit, month):
     return result.data is True
 
 
+def _reserve_ai_rate_limit(uid):
+    limit = max(1, int(os.getenv("AI_REQUESTS_PER_MINUTE", 10)))
+    result = supabase.rpc("reserve_ai_rate_limit", {
+        "p_owner_id": uid, "p_limit": limit,
+    }).execute()
+    return result.data is True
+
+
 def _release_usage(uid, month):
     result = supabase.rpc("release_ai_usage", {
         "p_owner_id": uid, "p_month": month,
@@ -131,6 +154,9 @@ def ai_route(path, handler):
     @app.route(path, methods=["POST"], endpoint=path)
     @require_auth
     def view():
+        if not _reserve_ai_rate_limit(g.uid):
+            return jsonify(error="Too many AI requests. Please wait a minute and try again.",
+                           code="rate_limited", retryable=True), 429
         body = request.get_json(silent=True) or {}
         plan, lim = _limit(g.uid)
         month = _month()
@@ -169,7 +195,7 @@ def h_campaign(b):
 
 
 def h_segments(b):
-    products = [clean(p, PRODUCT_KEYS, 300) for p in (b.get("products") or [])[:20]]
+    products = [clean(p, PRODUCT_KEYS, 300) for p in need_list(b, "products", 20)]
     return ai.generate_customer_segments(clean(b.get("business"), BUSINESS_KEYS), products,
                                          str(b.get("customer_notes", ""))[:1500])
 
@@ -181,7 +207,7 @@ def h_offers(b):
 
 
 def h_analyze(b):
-    rows = [clean(r, METRIC_KEYS, 50) for r in (b.get("metrics") or [])[:366]]
+    rows = [clean(r, METRIC_KEYS, 50) for r in need_list(b, "metrics", 366)]
     if not rows:
         raise BadRequest("Add some campaign metrics before running an analysis.")
     return ai.analyze_campaign(clean(b.get("business"), BUSINESS_KEYS), clean(b.get("campaign"), CAMPAIGN_KEYS), rows)
@@ -189,9 +215,15 @@ def h_analyze(b):
 
 def h_improve(b):
     camp = clean(b["campaign"], CAMPAIGN_KEYS) if b.get("campaign") else None
-    products = [clean(p, PRODUCT_KEYS, 200) for p in (b.get("products") or [])[:15]]
-    return ai.generate_improvements(clean(b.get("business"), BUSINESS_KEYS), camp, b.get("analysis"),
-                                    b.get("campaigns_summary"), products)
+    analysis = b.get("analysis")
+    if analysis is not None and not isinstance(analysis, dict):
+        raise BadRequest("'analysis' must be an object.")
+    campaigns_summary = b.get("campaigns_summary")
+    if campaigns_summary is not None and not isinstance(campaigns_summary, list):
+        raise BadRequest("'campaigns_summary' must be a list.")
+    products = [clean(p, PRODUCT_KEYS, 200) for p in need_list(b, "products", 15)]
+    return ai.generate_improvements(clean(b.get("business"), BUSINESS_KEYS), camp, analysis,
+                                    campaigns_summary[:10] if campaigns_summary else None, products)
 
 
 ai_route("/api/ai/content", h_content)
